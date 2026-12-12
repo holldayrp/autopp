@@ -179,9 +179,10 @@ export default async function handler(req, res) {
     image.name || "photo.jpg"
   );
 
+  let uploadRes = null;
   let uploadText = "";
   try {
-    const uploadRes = await fetch(`${TARGET_ENDPOINTS.upload}?${params.toString()}`, {
+    uploadRes = await fetch(`${TARGET_ENDPOINTS.upload}?${params.toString()}`, {
       method: "POST",
       headers: {
         ...getPhotoUploadHeaders(lsd),
@@ -198,7 +199,7 @@ export default async function handler(req, res) {
   if (!fbidMatch) {
     return res.status(400).json({
       ok: false,
-      message: `no fbid (status ${uploadRes.status}): ${uploadText.slice(0, 250)}`
+      message: `no fbid (status ${uploadRes?.status ?? "unknown"}): ${uploadText.slice(0, 250)}`
     });
   }
   const fbid = fbidMatch[1];
