@@ -11,6 +11,14 @@ const GRAPHQL_CONFIG = {
   docId: "8707340955997640"
 };
 
+const BROWSER_IDENTITY = {
+  userAgent:
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+  secChUa: '"Google Chrome";v="131", "Chromium";v="131", "Not_A Brand";v="24"',
+  secChUaMobile: "?0",
+  secChUaPlatform: '"Windows"'
+};
+
 function setCorsHeaders(res) {
   res.setHeader("Access-Control-Allow-Origin", ALLOWED_ORIGIN);
   res.setHeader("Access-Control-Allow-Methods", "POST, OPTIONS");
@@ -39,36 +47,55 @@ function parseDataUrl(dataUrl, fallbackType = "image/jpeg") {
   };
 }
 
-function getWebHeadersGet() {
+function getBaseClientHeaders() {
   return {
-    "cache-control": "max-age=0",
-    "upgrade-insecure-requests": "1",
-    "accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7",
-    "accept-language": "id-ID,id;q=0.9,en-US;q=0.8,en;q=0.7"
+    "user-agent": BROWSER_IDENTITY.userAgent,
+    "sec-ch-ua": BROWSER_IDENTITY.secChUa,
+    "sec-ch-ua-mobile": BROWSER_IDENTITY.secChUaMobile,
+    "sec-ch-ua-platform": BROWSER_IDENTITY.secChUaPlatform
   };
 }
 
-function getPhotoUploadHeaders(lsd = "") {
+function getWebHeadersGet() {
   return {
-    "Accept": "*/*",
-    "Accept-Language": "en-US,en;q=0.5",
-    "X-FB-LSD": lsd || "gvCWfnZU1TQ4mWP_cLav_j",
-    "X-ASBD-ID": "129477",
-    "Origin": "https://www.facebook.com",
-    "Referer": "https://www.facebook.com/",
-    "Sec-Fetch-Dest": "empty",
-    "Sec-Fetch-Mode": "cors",
-    "Sec-Fetch-Site": "same-origin"
+    ...getBaseClientHeaders(),
+    "cache-control": "max-age=0",
+    "upgrade-insecure-requests": "1",
+    "accept":
+      "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7",
+    "accept-language": "id-ID,id;q=0.9,en-US;q=0.8,en;q=0.7",
+    "sec-fetch-dest": "document",
+    "sec-fetch-mode": "navigate",
+    "sec-fetch-site": "none",
+    "sec-fetch-user": "?1"
+  };
+}
+
+function getPhotoUploadHeaders(lsd = "", uid = "") {
+  return {
+    ...getBaseClientHeaders(),
+    "accept": "*/*",
+    "accept-language": "id-ID,id;q=0.9,en-US;q=0.8,en;q=0.7",
+    "x-fb-lsd": lsd || "gvCWfnZU1TQ4mWP_cLav_j",
+    "x-asbd-id": "129477",
+    "origin": "https://www.facebook.com",
+    "referer": uid
+      ? `https://www.facebook.com/profile.php?id=${encodeURIComponent(uid)}`
+      : "https://www.facebook.com/",
+    "sec-fetch-dest": "empty",
+    "sec-fetch-mode": "cors",
+    "sec-fetch-site": "same-origin"
   };
 }
 
 function getPhotoSetHeaders(lsd = "", uid = "") {
   return {
+    ...getBaseClientHeaders(),
     "accept": "*/*",
     "accept-language": "id-ID,id;q=0.9,en-US;q=0.8,en;q=0.7",
     "content-type": "application/x-www-form-urlencoded",
     "origin": "https://www.facebook.com",
-    "referer": `https://www.facebook.com/profile.php?id=${uid}`,
+    "referer": `https://www.facebook.com/profile.php?id=${encodeURIComponent(uid)}`,
     "sec-fetch-dest": "empty",
     "sec-fetch-mode": "cors",
     "sec-fetch-site": "same-origin",
@@ -89,7 +116,7 @@ export default async function handler(req, res) {
     return res.status(405).json({ ok: false, message: "Method not allowed" });
   }
 
-  const body = typeof req.body === "string" ? JSON.parse(req.body || "{}") : (req.body || {});
+  const body = typeof req.body === "string" ? JSON.parse(req.body || "{}") : req.body || {};
   const { uid, xs, image } = body;
 
   if (!uid || !xs || !image?.dataUrl) {
@@ -119,33 +146,27 @@ export default async function handler(req, res) {
     return res.status(502).json({ ok: false, message: "respon kosong" });
   }
 
-  let fb_dtsg = "NAcMC2x5X2VrJ7jhipS0eIpYv1zLRrDsb5y2wzau2bw3ipw88fbS_9A:0:0";
-  let jazoest = "22366";
-  let lsd = "";
-  let spin_r = "1008867049";
-  let spin_b = "trunk";
-  let spin_t = String(Math.floor(Date.now() / 1000));
-
   const dtsgMatch =
     html.match(/"DTSGInitData",\[\],\{"token":"(.*?)"/) ||
     html.match(/"dtsg":\{"token":"(.*?)"/) ||
     html.match(/\["DTSGInitData",\[\],\{"token":"([^"]+)"/);
-  if (dtsgMatch) fb_dtsg = dtsgMatch[1];
 
-  const jazoestMatch = html.match(/jazoest=(\d+)/) || html.match(/"jazoest":"(\d+)"/);
-  if (jazoestMatch) jazoest = jazoestMatch[1];
+  if (!dtsgMatch || !dtsgMatch[1]) {
+    return res.status(401).json({
+      ok: false,
+      message:
+        "gagal mengambil fb_dtsg dari profil (sesi ditolak dari IP server / checkpoint / perlu login ulang)"
+    });
+  }
 
-  const lsdMatch = html.match(/"LSD",\[\],\{"token":"(.*?)"/);
-  if (lsdMatch) lsd = lsdMatch[1];
-
-  const spinRMatch = html.match(/"__spin_r":(\d+)/);
-  if (spinRMatch) spin_r = spinRMatch[1];
-
-  const spinBMatch = html.match(/"__spin_b":"(.*?)"/);
-  if (spinBMatch) spin_b = spinBMatch[1];
-
-  const spinTMatch = html.match(/"__spin_t":(\d+)/);
-  if (spinTMatch) spin_t = spinTMatch[1];
+  const fb_dtsg = dtsgMatch[1];
+  const jazoest =
+    (html.match(/jazoest=(\d+)/) || html.match(/"jazoest":"(\d+)"/) || [])[1] || "22366";
+  const lsd = (html.match(/"LSD",\[\],\{"token":"(.*?)"/) || [])[1] || "";
+  const spin_r = (html.match(/"__spin_r":(\d+)/) || [])[1] || "1008867049";
+  const spin_b = (html.match(/"__spin_b":"(.*?)"/) || [])[1] || "trunk";
+  const spin_t =
+    (html.match(/"__spin_t":(\d+)/) || [])[1] || String(Math.floor(Date.now() / 1000));
 
   const { buffer, mimeType } = parseDataUrl(image.dataUrl, image.type || "image/jpeg");
   const params = new URLSearchParams({
@@ -185,7 +206,7 @@ export default async function handler(req, res) {
     uploadRes = await fetch(`${TARGET_ENDPOINTS.upload}?${params.toString()}`, {
       method: "POST",
       headers: {
-        ...getPhotoUploadHeaders(lsd),
+        ...getPhotoUploadHeaders(lsd, cleanUid),
         Cookie: cookieHeader
       },
       body: formData
