@@ -196,7 +196,10 @@ export default async function handler(req, res) {
 
   const fbidMatch = uploadText.match(/"fbid":"(\d+)"/);
   if (!fbidMatch) {
-    return res.status(400).json({ ok: false, message: "upload gagal (no fbid)" });
+    return res.status(400).json({
+      ok: false,
+      message: `no fbid (status ${uploadRes.status}): ${uploadText.slice(0, 250)}`
+    });
   }
   const fbid = fbidMatch[1];
 
